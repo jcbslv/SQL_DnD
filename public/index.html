@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Characters</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@picocss/pico@2/css/pico.min.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="container">
+    <nav>
+      <ul><li><strong>D&amp;D Manager</strong></li></ul>
+      <ul>
+        <li><a href="/" aria-current="page">Characters</a></li>
+        <li><a href="spells.html">Spells</a></li>
+      </ul>
+    </nav>
+  </header>
+
+  <main class="container">
+    <h1>Characters</h1>
+    <input type="search" id="filter" placeholder="Filter by name, race, campaign or player…">
+    <table class="striped">
+      <thead>
+        <tr><th>Name</th><th>Race</th><th>Level</th><th>Campaign</th><th>Player</th></tr>
+      </thead>
+      <tbody id="rows"><tr><td colspan="5">Loading…</td></tr></tbody>
+    </table>
+  </main>
+
+  <script>
+    // Escape text before putting it into HTML
+    const esc = s => String(s ?? '').replace(/[&<>"']/g, c =>
+      ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+    let characters = [];
+
+    function render() {
+      const q = document.getElementById('filter').value.toLowerCase();
+      const shown = characters.filter(c =>
+        [c.name, c.race, c.campaign, c.player].join(' ').toLowerCase().includes(q));
+      document.getElementById('rows').innerHTML = shown.map(c => `
+        <tr>
+          <td><a href="character.html?id=${c.id}">${esc(c.name)}</a></td>
+          <td>${esc(c.race)}</td>
+          <td>${c.level}</td>
+          <td>${esc(c.campaign)}</td>
+          <td>${esc(c.player)}</td>
+        </tr>`).join('') || '<tr><td colspan="5">No matches</td></tr>';
+    }
+
+    fetch('/api/characters')
+      .then(r => r.json())
+      .then(data => { characters = data; render(); });
+
+    document.getElementById('filter').addEventListener('input', render);
+  </script>
+</body>
+</html>

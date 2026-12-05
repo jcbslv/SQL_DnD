@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Spells</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@picocss/pico@2/css/pico.min.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="container">
+    <nav>
+      <ul><li><strong>D&amp;D Manager</strong></li></ul>
+      <ul>
+        <li><a href="/">Characters</a></li>
+        <li><a href="spells.html" aria-current="page">Spells</a></li>
+      </ul>
+    </nav>
+  </header>
+
+  <main class="container">
+    <h1>Spells</h1>
+
+    <form id="filters" class="filters">
+      <input type="search" name="q" placeholder="Search spell names…" autocomplete="off">
+
+      <div class="filter-groups">
+        <fieldset>
+          <legend>Class</legend>
+          <div id="class-options" class="chips"></div>
+          <div class="chips match">
+            <label><input type="radio" name="match" value="any" checked> Any selected</label>
+            <label><input type="radio" name="match" value="all"> All selected</label>
+          </div>
+        </fieldset>
+
+        <fieldset>
+          <legend>Level</legend>
+          <div id="level-options" class="chips"></div>
+        </fieldset>
+
+        <fieldset>
+          <legend>School</legend>
+          <div id="school-options" class="chips"></div>
+        </fieldset>
+      </div>
+
+      <button type="reset" class="secondary outline">Clear filters</button>
+    </form>
+
+    <p id="count" aria-live="polite"></p>
+    <div id="results" aria-busy="true"></div>
+  </main>
+
+  <script>
+    const esc = s => String(s ?? '').replace(/[&<>"']/g, c =>
+      ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+    const levelLabel = l => l == 0 ? 'Cantrip' : `Level ${l}`;
+
+    // Spell descriptions contain line breaks and **bold** markers: turn them into HTML
+    function formatDescription(text) {
+      return esc(text)
+        .replace(/\\n/g, '\n')
+        .split(/\n{2,}/)
+        .map(p => '<p>' + p
+          .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+          .replace(/\n/g, '<br>') + '</p>')
+        .join('');
+    }
+
+    const form = document.getElementById('filters');
+    const results = document.getElementById('results');
+    const count = document.getElementById('count');
+
+    const checkbox = (name, value, label) =>
+      `<label><input type="checkbox" name="${name}" value="${esc(value)}"> ${esc(label)}</label>`;
+
+    // Build the filter checkboxes, then restore any filters from the URL
+    async function setUpFilters() {
+      const { classes, schools } = await fetch('/api/spell-filters').then(r => r.json());
+
+      document.getElementById('class-options').innerHTML =
+        classes.map(c => checkbox('class', c, c)).join('');
+      document.getElementById('level-options').innerHTML =
+        [0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map(l => checkbox('level', l, l === 0 ? 'Cantrip' : l)).join('');
+      document.getElementById('school-options').innerHTML =
+        schools.map(s => checkbox('school', s, s)).join('');
+
+      const params = new URLSearchParams(location.search);
+      for (const input of form.elements) {
+        if (input.type === 'checkbox') {
+          input.checked = params.getAll(input.name).includes(input.value);
+        } else if (input.type === 'radio') {
+          input.checked = (params.get(input.name) ?? 'any') === input.value;
+        } else if (input.name === 'q') {
+          input.value = params.get('q') ?? '';
+        }
+      }
+    }
+
+    // Fetch spells matching the current filters and show them
+    let latestRequest = 0;
+    async function update() {
+      const query = new URLSearchParams(new FormData(form));
+      if (!query.getAll('class').length) query.delete('match');
+      if (!query.get('q')) query.delete('q');
+
+      // Keep the filters in the address bar so a filtered view can be bookmarked
+      history.replaceState(null, '', query.size ? `?${query}` : location.pathname);
+
+      const requestId = ++latestRequest;
+      results.setAttribute('aria-busy', 'true');
+      const spells = await fetch(`/api/spells?${query}`).then(r => r.json());
+      if (requestId !== latestRequest) return;   // a newer request has started; drop this one
+      results.removeAttribute('aria-busy');
+
+      count.textContent = `${spells.length} spell${spells.length === 1 ? '' : 's'}`;
+
+      let html = '';
+      let currentLevel = null;
+      for (const s of spells) {
+        if (s.level !== currentLevel) {
+          currentLevel = s.level;
+          html += `<h2 class="level-heading">${s.level == 0 ? 'Cantrips' : levelLabel(s.level)}</h2>`;
+        }
+        html += `
+          <details class="spell" data-id="${s.id}">
+            <summary>
+              <strong>${esc(s.name)}</strong>
+              <span class="spell-meta">${esc(s.school)}</span>
+              <small class="spell-classes">${esc(s.classes ?? 'No class list')}</small>
+            </summary>
+            <div class="spell-desc" aria-busy="true"></div>
+          </details>`;
+      }
+      results.innerHTML = html || '<p>No spells match these filters.</p>';
+    }
+
+    // Load a spell's description the first time it's opened
+    results.addEventListener('toggle', async event => {
+      const details = event.target;
+      if (!details.open || details.dataset.loaded) return;
+      details.dataset.loaded = 'true';
+
+      const box = details.querySelector('.spell-desc');
+      try {
+        const spell = await fetch(`/api/spells/${details.dataset.id}`).then(r => r.json());
+        box.innerHTML = formatDescription(spell.description);
+      } catch {
+        box.textContent = 'Could not load description.';
+        delete details.dataset.loaded;
+      }
+      box.removeAttribute('aria-busy');
+    }, true);   // 'toggle' doesn't bubble, so listen during the capture phase
+
+    // Checkboxes update right away; typing waits until you pause
+    let typingTimer;
+    form.addEventListener('change', update);
+    form.addEventListener('input', event => {
+      if (event.target.name !== 'q') return;
+      clearTimeout(typingTimer);
+      typingTimer = setTimeout(update, 250);
+    });
+    form.addEventListener('reset', () => setTimeout(update));   // after the form has cleared
+    form.addEventListener('submit', event => event.preventDefault());
+
+    setUpFilters().then(update);
+  </script>
+</body>
+</html>

@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Character</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@picocss/pico@2/css/pico.min.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="container">
+    <nav>
+      <ul><li><strong>D&amp;D Manager</strong></li></ul>
+      <ul>
+        <li><a href="/">Characters</a></li>
+        <li><a href="spells.html">Spells</a></li>
+      </ul>
+    </nav>
+  </header>
+
+  <main class="container">
+    <a href="/">← All characters</a>
+    <div id="sheet"><p>Loading…</p></div>
+  </main>
+
+  <script>
+    const esc = s => String(s ?? '').replace(/[&<>"']/g, c =>
+      ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+    // D&D ability modifier: (score - 10) / 2, rounded down
+    const mod = score => {
+      const m = Math.floor((score - 10) / 2);
+      return m >= 0 ? `+${m}` : `${m}`;
+    };
+
+    const spellLevel = lvl => lvl == 0 ? 'Cantrip' : `Level ${lvl}`;
+
+    const id = new URLSearchParams(location.search).get('id');
+
+    fetch(`/api/characters/${encodeURIComponent(id)}`)
+      .then(r => r.ok ? r.json() : Promise.reject(r.status))
+      .then(({ character: c, classes, equipment, spells }) => {
+        const name = `${c.CHAR_FNAME} ${c.CHAR_LNAME ?? ''}`.trim();
+        document.title = name;
+
+        const totalLevel = classes.reduce((sum, cl) => sum + Number(cl.levels), 0);
+        const totalLbs = equipment.reduce((sum, e) => sum + Number(e.lbs ?? 0), 0);
+        const totalGold = equipment.reduce((sum, e) => sum + Number(e.gold ?? 0), 0);
+
+        const abilities = [
+          ['STR', c.CHAR_STR], ['DEX', c.CHAR_DEX], ['CON', c.CHAR_CON],
+          ['INT', c.CHAR_INT], ['WIS', c.CHAR_WIS], ['CHA', c.CHAR_CHA],
+        ];
+
+        document.getElementById('sheet').innerHTML = `
+          <hgroup>
+            <h1>${esc(name)}</h1>
+            <p>
+              Level ${totalLevel} ${esc(c.RACE_NAME)} ·
+              ${classes.map(cl => `${esc(cl.name)} ${cl.levels}`).join(' / ') || 'No class levels'}
+            </p>
+          </hgroup>
+
+          <p class="meta">
+            <span><strong>Background:</strong> ${esc(c.BACKGROUND_NAME)}</span>
+            <span><strong>Alignment:</strong> ${esc(c.ALIGNMENT_NAME)}</span>
+            <span><strong>Campaign:</strong> ${esc(c.CAMPAIGN_NAME)}</span>
+            <span><strong>Player:</strong> ${esc(c.PLAYER_NAME)}</span>
+          </p>
+
+          <div class="abilities">
+            ${abilities.map(([label, score]) => `
+              <article class="ability">
+                <small>${label}</small>
+                <strong>${mod(score)}</strong>
+                <span>${score}</span>
+              </article>`).join('')}
+          </div>
+
+          <h2>Equipment</h2>
+          <p><strong>${totalLbs.toFixed(1)} lbs</strong> carried ·
+             <strong>${totalGold.toFixed(2)} G</strong> total value</p>
+          ${equipment.length ? `
+          <table class="striped">
+            <thead><tr><th>Item</th><th>Type</th><th>Weight</th><th>Value</th></tr></thead>
+            <tbody>
+              ${equipment.map(e => `
+                <tr>
+                  <td>${esc(e.name)}${e.nickname ? ` <em>“${esc(e.nickname)}”</em>` : ''}</td>
+                  <td>${esc(e.type)}</td>
+                  <td>${e.lbs ?? '—'}</td>
+                  <td>${e.gold} G</td>
+                </tr>`).join('')}
+            </tbody>
+          </table>` : '<p>No equipment.</p>'}
+
+          <h2>Spells</h2>
+          ${spells.length ? `
+          <table class="striped">
+            <thead><tr><th>Spell</th><th>Level</th><th>School</th></tr></thead>
+            <tbody>
+              ${spells.map(s => `
+                <tr>
+                  <td>${esc(s.name)}</td>
+                  <td>${spellLevel(s.level)}</td>
+                  <td>${esc(s.school)}</td>
+                </tr>`).join('')}
+            </tbody>
+          </table>` : '<p>No spells known.</p>'}
+        `;
+      })
+      .catch(() => {
+        document.getElementById('sheet').innerHTML = '<p>Character not found.</p>';
+      });
+  </script>
+</body>
+</html>
